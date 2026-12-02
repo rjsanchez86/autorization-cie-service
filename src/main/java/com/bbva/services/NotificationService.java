@@ -8,6 +8,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -51,10 +52,13 @@ public class NotificationService {
             @HeaderParam("x-rho-traceid") String rhoTraceId,
             String jsonEntrada) {
         long start = System.nanoTime();
+        String requestId = UUID.randomUUID().toString();
+        System.out.println("[CIE-ENTRADA] build=CIE-DELAY-V3 id=" + requestId);
         Instant entry = Instant.now();
         String input = jsonEntrada == null ? "" : jsonEntrada;
         Response response;
         try {
+             System.out.println("-----------------------------Inicio---------------------------");
             if (input.trim().isEmpty()) {
                 response = error(400, "JSON requerido");
             } else {
@@ -63,18 +67,37 @@ public class NotificationService {
                     dto = INPUT_JSON.readValue(input, NotificationDTO.class);
                 } catch (java.io.IOException invalid) {
                     response = error(400, "JSON invalido");
+                    response = logResponse(response, requestId, start);
                     audit(entry, start, rhoTraceId, input, response);
                     return response;
                 }
-                response = processNotification(tsec, dto);
+                response = processNotification(tsec, dto, requestId);
             }
+            response = logResponse(response, requestId, start);
             audit(entry, start, rhoTraceId, input, response);
+            System.out.println("-----------------------------Fin---------------------------");
             return response;
         } catch (RuntimeException ex) {
+            System.err.println("[CIE-ERROR] id=" + requestId + " clase=" + ex.getClass().getSimpleName());
             SheetAudit.send(entry, Instant.now(), start, rhoTraceId,
                     input, "{\"error\":\"Error interno\"}", 500);
             throw ex;
         }
+    }
+
+    private static Response logResponse(Response response, String requestId, long start) {
+        Object entity = response.getEntity();
+        NotificationDTO dto = entity instanceof NotificationDTO ? (NotificationDTO) entity : null;
+        System.out.println("[CIE-RESPUESTA] id=" + requestId
+                + " operacion=" + (dto == null ? "N/A" : dto.getTipoper())
+                + " HTTP=" + response.getStatus()
+                + " codresp=" + (dto == null ? "N/A" : dto.getCodresp())
+                + " tieneEntidad=" + (entity != null)
+                + " duracionMs=" + ((System.nanoTime() - start) / 1000000L));
+        return Response.fromResponse(response)
+                .header("X-CIE-Build", "CIE-DELAY-V3")
+                .header("X-CIE-Request-Id", requestId)
+                .build();
     }
 
     private static void audit(Instant entry, long start, String rhoTraceId,
@@ -85,10 +108,11 @@ public class NotificationService {
                 input, output, response.getStatus());
     }
 
-    private Response processNotification(String tsec, NotificationDTO dto) {
+    private Response processNotification(String tsec, NotificationDTO dto, String requestId) {
         if (dto == null)
             return error(400, "JSON requerido");
         String tipo = trim(dto.getTipoper()).toUpperCase(Locale.ROOT);
+        System.out.println("[CIE-OPERACION] id=" + requestId + " tipo=" + tipo);
         List<String> missingFields = missingFields(dto, tipo);
         if (!missingFields.isEmpty()) {
             // Solo nombres de campos; nunca registrar valores sensibles.
@@ -108,18 +132,23 @@ public class NotificationService {
         // 1. Evaluar delay (especifico por operacion o general)
         long delay = delayForConcept(tipo, concepto);
         System.out.println("[CIE-SIMULADOR] Delay detectado: " + delay + " ms");
-        System.out.println("[CIE-SIMULADOR] Escenario detectado: " + concepto);
+        System.out.println("[CIE-DELAY] id=" + requestId + " tipo=" + tipo + " delayMs=" + delay);
         System.out.println("[CIE-SIMULADOR] Tipo de operacion: " + tipo);
         if (delay > 0) {
             if (!DELAY_SLOTS.tryAcquire())
                 return error(503, "Simulador ocupado");
+            long delayStart = System.nanoTime();
             try {
+                System.out.println("[CIE-DELAY-INICIO] id=" + requestId);
                 Thread.sleep(delay);
+                System.out.println("[CIE-DELAY-FIN] id=" + requestId);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 return error(503, "Espera de simulacion interrumpida");
             } finally {
                 DELAY_SLOTS.release();
+                System.out.println("[CIE-DELAY-TIEMPO] id=" + requestId
+                        + " ms=" + ((System.nanoTime() - delayStart) / 1000000L));
             }
         }
 

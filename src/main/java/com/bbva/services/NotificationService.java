@@ -32,9 +32,9 @@ public class NotificationService {
 
     // Delays por operacion (ej: PAG_DELAY_5S, COB_DELAY_10S) y delay general (DELAY_10S)
     private static final Pattern OP_DELAY = Pattern
-            .compile("(?:^|[\\s_])(CON|PAG|COB|REV)_DELAY_(\\d+)S(?:$|[\\s_])");
+            .compile("(?:^|[\\s_])(CON|PAG|COB|REV)_DELAY_(\\d+)S(?=$|[\\s_])");
     private static final Pattern DELAY = Pattern
-            .compile("(?:^|[\\s_])DELAY_(\\d+)S(?:$|[\\s_])");
+            .compile("(?:^|[\\s_])DELAY_(\\d+)S(?=$|[\\s_])");
 
     // Escenarios por operacion (ej: PAG_05, COB_03, PAG_REJ, COB_SUSP) y escenario general
     private static final Pattern OP_SCENARIO = Pattern
@@ -269,13 +269,15 @@ public class NotificationService {
     }
 
     private static long delayForConcept(String tipo, String concept) {
+        if (concept == null || concept.trim().isEmpty()) return 0L;
         Matcher opMatcher = OP_DELAY.matcher(concept);
         while (opMatcher.find()) {
             if (opMatcher.group(1).equals(tipo)) {
                 return parseSecondsToMillis(opMatcher.group(2));
             }
         }
-        Matcher matcher = DELAY.matcher(concept);
+        String cleanConcept = OP_DELAY.matcher(concept).replaceAll(" ");
+        Matcher matcher = DELAY.matcher(cleanConcept);
         if (matcher.find()) {
             return parseSecondsToMillis(matcher.group(1));
         }

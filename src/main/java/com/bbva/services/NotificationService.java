@@ -107,6 +107,9 @@ public class NotificationService {
 
         // 1. Evaluar delay (especifico por operacion o general)
         long delay = delayForConcept(tipo, concepto);
+        System.out.println("[CIE-SIMULADOR] Delay detectado: " + delay + " ms");
+        System.out.println("[CIE-SIMULADOR] Escenario detectado: " + concepto);
+        System.out.println("[CIE-SIMULADOR] Tipo de operacion: " + tipo);
         if (delay > 0) {
             if (!DELAY_SLOTS.tryAcquire())
                 return error(503, "Simulador ocupado");

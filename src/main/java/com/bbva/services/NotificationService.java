@@ -30,11 +30,11 @@ public class NotificationService {
     private static final SecureRandom FOLIO_RANDOM = new SecureRandom();
     private static final Semaphore DELAY_SLOTS = new Semaphore(2);
 
-// Delays por operacion (ej: PAG_DELAY_5S, COB_DELAY_10S) y delay general (DELAY_10S)
+    // Delays por operacion (ej: PAG_DELAY_5S, COB_DELAY_10S) y delay general (DELAY_10S)
     private static final Pattern OP_DELAY = Pattern
-            .compile("(?:^|[\\s_])(CON|PAG|COB|REV)_DELAY_(\\d+)S(?=$|[\\s_])");
+            .compile("(?:^|[\\s_])(CON|PAG|COB|REV)_DELAY_(\\d+)S(?:$|[\\s_])");
     private static final Pattern DELAY = Pattern
-            .compile("(?:^|[\\s_])DELAY_(\\d+)S(?=$|[\\s_])");
+            .compile("(?:^|[\\s_])DELAY_(\\d+)S(?:$|[\\s_])");
 
     // Escenarios por operacion (ej: PAG_05, COB_03, PAG_REJ, COB_SUSP) y escenario general
     private static final Pattern OP_SCENARIO = Pattern
@@ -107,31 +107,18 @@ public class NotificationService {
 
         // 1. Evaluar delay (especifico por operacion o general)
         long delay = delayForConcept(tipo, concepto);
-        System.out.println("[CIE-DELAY] tipo=" + tipo
-                + " conceptoPresente=" + !concepto.isEmpty()
-                + " delayMs=" + delay
-                + " slots=" + DELAY_SLOTS.availablePermits());
         if (delay > 0) {
-            if (!DELAY_SLOTS.tryAcquire()) {
-                System.out.println("[CIE-DELAY] Sin slots disponibles");
+            if (!DELAY_SLOTS.tryAcquire())
                 return error(503, "Simulador ocupado");
-            }
-            long inicioDelay = System.nanoTime();
             try {
-                System.out.println("[CIE-DELAY] Inicio espera ms=" + delay);
                 Thread.sleep(delay);
-                System.out.println("[CIE-DELAY] Espera finalizada");
             } catch (InterruptedException interrupted) {
-                System.out.println("[CIE-DELAY] Espera interrumpida");
                 Thread.currentThread().interrupt();
                 return error(503, "Espera de simulacion interrumpida");
             } finally {
                 DELAY_SLOTS.release();
-                System.out.println("[CIE-DELAY] tiempoRealMs="
-                        + (System.nanoTime() - inicioDelay) / 1000000L);
             }
         }
-
 
         // 2. Buscar codigo especifico para la operacion actual (ej. PAG_05, COB_03, COB_SUSP)
         String codigo = codeForOperationAndConcept(tipo, concepto);
@@ -159,6 +146,7 @@ public class NotificationService {
             dto.setHorpago("");
             dto.setFlpagem("");
             dto.setClcurem("Dato");
+            dto.setCncepto("Prueba CON");
         } else if ("PAG".equals(tipo)) {
             dto.setImminem(0.0);
             dto.setImmaxem(0.0);

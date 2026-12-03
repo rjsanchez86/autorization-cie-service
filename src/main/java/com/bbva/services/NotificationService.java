@@ -45,15 +45,16 @@ public class NotificationService {
             @HeaderParam("tsec") String tsec,
             @HeaderParam("x-rho-traceid") String rhoTraceId,
             String jsonEntrada) {
+        System.out.println("-----------------------------Inicio---------------------------");
         long start = System.nanoTime();
         String requestId = UUID.randomUUID().toString();
         String trace = rhoTraceId != null && rhoTraceId.matches("[A-Za-z0-9_-]{1,128}") ? rhoTraceId : "NO_VALID_TRACE";
-        System.out.println("[CIE-ENTRADA] build=CIE-DELAY-V5 rhoTraceId=" + trace + " id=" + requestId);
+        System.out.println("[CIE-ENTRADA] build=CIE-DELAY-V6 rhoTraceId=" + trace + " id=" + requestId);
         Instant entry = Instant.now();
         String input = jsonEntrada == null ? "" : jsonEntrada;
         Response response;
         try {
-             System.out.println("-----------------------------Inicio---------------------------");
+             
             if (input.trim().isEmpty()) {
                 response = error(400, "JSON requerido");
             } else {
@@ -70,13 +71,15 @@ public class NotificationService {
             }
             response = logResponse(response, requestId, start);
             audit(entry, start, rhoTraceId, input, response);
-            System.out.println("-----------------------------Fin---------------------------");
+            
             return response;
         } catch (RuntimeException ex) {
             System.err.println("[CIE-ERROR] id=" + requestId + " clase=" + ex.getClass().getSimpleName());
             SheetAudit.send(entry, Instant.now(), start, rhoTraceId,
                     input, "{\"error\":\"Error interno\"}", 500);
             throw ex;
+        } finally {
+            System.out.println("-----------------------------Fin---------------------------");
         }
     }
 
@@ -94,7 +97,7 @@ public class NotificationService {
                 + " tieneEntidad=" + (entity != null)
                 + " duracionMs=" + ((System.nanoTime() - start) / 1000000L));
         return Response.fromResponse(response)
-                .header("X-CIE-Build", "CIE-DELAY-V5")
+                .header("X-CIE-Build", "CIE-DELAY-V6")
                 .header("X-CIE-Request-Id", requestId)
                 .build();
     }
@@ -110,6 +113,13 @@ public class NotificationService {
     private Response processNotification(String tsec, NotificationDTO dto, String requestId) {
         if (dto == null)
             return error(400, "JSON requerido");
+        // Restriccion funcional de canal; no sustituye la autenticacion.
+        if (!"AP".equals(trim(dto.getCanalor()))) {
+            System.out.println("[CIE-SEGURIDAD] id=" + requestId
+                    + " canalNoAutorizado HTTP=403");
+            return error(403, "Canal no autorizado");
+        }
+        System.out.println("[CIE-SEGURIDAD] id=" + requestId + " canal=AP permitido");
         String tipo = trim(dto.getTipoper()).toUpperCase(Locale.ROOT);
         System.out.println("[CIE-OPERACION] id=" + requestId + " tipo=" + tipo);
         List<String> missingFields = missingFields(dto, tipo);

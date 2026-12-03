@@ -186,7 +186,7 @@ public class NotificationDTO {
     public String getCertiem() { return certiem; }
     public void setCertiem(String certiem) { this.certiem = certiem; }
 
-    /** Normaliza solo la salida JSON oficial (33 campos) y limpia espacios en campos de relleno. */
+    /** Normaliza solo la salida JSON oficial (33 campos) y conserva espacios en campos de relleno. */
     public void normalizeForResponse() {
         if (this.canalor == null) this.canalor = "";
         if (this.contror == null) this.contror = "";
@@ -216,11 +216,11 @@ public class NotificationDTO {
         if (this.fhvigem == null) this.fhvigem = "";
         if (this.certiem == null) this.certiem = "";
 
-        if (this.fillmas == null) this.fillmas = "";
-        if (this.filesp2 == null) this.filesp2 = "";
-        if (this.fillnum == null) this.fillnum = "";
-        if (this.filesp1 == null) this.filesp1 = "";
-        if (this.autoriz == null) this.autoriz = "";
-        if (this.codfijo == null) this.codfijo = "";
+        this.fillmas = (this.fillmas == null) ? "" : this.fillmas;
+        this.filesp2 = (this.filesp2 == null) ? "" : this.filesp2;
+        this.fillnum = (this.fillnum == null) ? "" : this.fillnum;
+        this.filesp1 = (this.filesp1 == null) ? "" : this.filesp1;
+        this.autoriz = (this.autoriz == null) ? "" : this.autoriz;
+        this.codfijo = (this.codfijo == null) ? "" : this.codfijo;
     }
 }

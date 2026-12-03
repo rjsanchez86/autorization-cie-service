@@ -31,17 +31,11 @@ public class NotificationService {
     private static final SecureRandom FOLIO_RANDOM = new SecureRandom();
     private static final Semaphore DELAY_SLOTS = new Semaphore(2);
 
-    // Delays por operacion (ej: PAG_DELAY_5S, COB_DELAY_10S) y delay general (DELAY_10S)
-    private static final Pattern OP_DELAY = Pattern
-            .compile("(?:^|[\\s_])(CON|PAG|COB|REV)_DELAY_(\\d+)S(?=$|[\\s_])");
-    private static final Pattern DELAY = Pattern
-            .compile("(?:^|[\\s_])DELAY_(\\d+)S(?=$|[\\s_])");
-
-    // Escenarios por operacion (ej: PAG_05, COB_03, PAG_REJ, COB_SUSP) y escenario general
-    private static final Pattern OP_SCENARIO = Pattern
-            .compile("(?:^|[\\s_])(CON|PAG|COB|REV)_([A-Z0-9]{2,7})(?:$|[\\s_])");
-    private static final Pattern SCENARIO = Pattern
-            .compile("(?:^|[\\s_])(SUSP|CANC|REJ|LIMIT|INV|DUP|UNREF|UNMER|NOENT|ANNUL|PROHIB|JSONER|TIMEOU|UNAVAIL|SYSTEMF)(?:$|[\\s_])");
+    // Tokens completos: nunca interpretar el sufijo de otra operacion.
+    private static final Pattern OP_DELAY = Pattern.compile("(CON|PAG|COB|REV)_DELAY_(\\d+)S");
+    private static final Pattern DELAY = Pattern.compile("DELAY_(\\d+)S");
+    private static final Pattern OP_SCENARIO = Pattern.compile("(CON|PAG|COB|REV)_([A-Z0-9]{2,7})");
+    private static final Pattern TECH = Pattern.compile("(CON|PAG|COB|REV)_(HTTP_(204|400|404|500|502|503|504)|EMPTY|INVALID_JSON)");
 
     @PUT
     @Path("notification")
@@ -53,7 +47,7 @@ public class NotificationService {
             String jsonEntrada) {
         long start = System.nanoTime();
         String requestId = UUID.randomUUID().toString();
-        System.out.println("[CIE-ENTRADA] build=CIE-DELAY-V3 id=" + requestId);
+        System.out.println("[CIE-ENTRADA] build=CIE-DELAY-V4 id=" + requestId);
         Instant entry = Instant.now();
         String input = jsonEntrada == null ? "" : jsonEntrada;
         Response response;
@@ -87,7 +81,11 @@ public class NotificationService {
 
     private static Response logResponse(Response response, String requestId, long start) {
         Object entity = response.getEntity();
-        NotificationDTO dto = entity instanceof NotificationDTO ? (NotificationDTO) entity : null;
+        NotificationDTO dto = null;
+        if (entity instanceof String) {
+            try { dto = INPUT_JSON.readValue((String) entity, NotificationDTO.class); }
+            catch (java.io.IOException ignored) { /* technical response */ }
+        }
         System.out.println("[CIE-RESPUESTA] id=" + requestId
                 + " operacion=" + (dto == null ? "N/A" : dto.getTipoper())
                 + " HTTP=" + response.getStatus()
@@ -95,7 +93,7 @@ public class NotificationService {
                 + " tieneEntidad=" + (entity != null)
                 + " duracionMs=" + ((System.nanoTime() - start) / 1000000L));
         return Response.fromResponse(response)
-                .header("X-CIE-Build", "CIE-DELAY-V3")
+                .header("X-CIE-Build", "CIE-DELAY-V4")
                 .header("X-CIE-Request-Id", requestId)
                 .build();
     }
@@ -103,7 +101,7 @@ public class NotificationService {
     private static void audit(Instant entry, long start, String rhoTraceId,
             String input, Response response) {
         Object entity = response.getEntity();
-        String output = entity instanceof String ? (String) entity : SheetAudit.toJson(entity);
+        String output = entity == null ? "" : entity instanceof String ? (String) entity : SheetAudit.toJson(entity);
         SheetAudit.send(entry, Instant.now(), start, rhoTraceId,
                 input, output, response.getStatus());
     }
@@ -152,6 +150,21 @@ public class NotificationService {
             }
         }
 
+        // Technical faults are opt-in, exclusively in the INT simulator.
+        if ("INT".equalsIgnoreCase(System.getenv("CIE_DEPLOY_ENV"))
+                && "true".equalsIgnoreCase(System.getenv("CIE_ENABLE_TECH_SCENARIOS"))) {
+            for (String token : tokens(concepto)) {
+                Matcher tech = TECH.matcher(token);
+                if (!tech.matches() || !tipo.equals(tech.group(1))) continue;
+                String scenario = tech.group(2);
+                System.out.println("[CIE-ESCENARIO] id=" + requestId + " tipo=" + tipo + " escenario=" + scenario);
+                if ("EMPTY".equals(scenario)) return Response.status(200).build();
+                if ("INVALID_JSON".equals(scenario)) return Response.ok("{", MediaType.APPLICATION_JSON).build();
+                int status = Integer.parseInt(tech.group(3));
+                return status == 204 ? Response.status(204).build() : error(status, "Error tecnico simulado");
+            }
+        }
+
         // 2. Buscar codigo especifico para la operacion actual (ej. PAG_05, COB_03, COB_SUSP)
         String codigo = codeForOperationAndConcept(tipo, concepto);
 
@@ -178,7 +191,7 @@ public class NotificationService {
             dto.setHorpago("");
             dto.setFlpagem("");
             dto.setClcurem("");
-            dto.setCncepto("");
+            // Preserve the original concept for subsequent operations.
         } else if ("PAG".equals(tipo)) {
             dto.setImminem(0.0);
             dto.setImmaxem(0.0);
@@ -238,26 +251,28 @@ public class NotificationService {
         return fields;
     }
 
+    private static String[] tokens(String concept) {
+        return trim(concept).toUpperCase(Locale.ROOT).split("\\s+");
+    }
+
     private static String codeForOperationAndConcept(String tipo, String concept) {
-        String cleanConcept = stripDelays(concept);
-        Matcher matcher = OP_SCENARIO.matcher(cleanConcept);
-        while (matcher.find()) {
-            String op = matcher.group(1);
-            String value = matcher.group(2);
-            if (op.equals(tipo)) {
-                if (value.matches("\\d{2}")) {
-                    return value;
-                }
-                return codeForToken(value);
+        for (String token : tokens(concept)) {
+            Matcher matcher = OP_SCENARIO.matcher(token);
+            if (matcher.matches() && tipo.equals(matcher.group(1))) {
+                String value = matcher.group(2);
+                String code = value.matches("\\d{2}") ? value : codeForToken(value);
+                if (code != null) return code;
             }
         }
         return null;
     }
 
     private static String codeForConcept(String concept) {
-        String scenario = stripDelays(concept);
-        Matcher token = SCENARIO.matcher(scenario);
-        return token.find() ? codeForToken(token.group(1)) : null;
+        for (String token : tokens(concept)) {
+            String code = codeForToken(token);
+            if (code != null) return code;
+        }
+        return null;
     }
 
     private static String codeForToken(String token) {
@@ -298,17 +313,14 @@ public class NotificationService {
     }
 
     private static long delayForConcept(String tipo, String concept) {
-        if (concept == null || concept.trim().isEmpty()) return 0L;
-        Matcher opMatcher = OP_DELAY.matcher(concept);
-        while (opMatcher.find()) {
-            if (opMatcher.group(1).equals(tipo)) {
-                return parseSecondsToMillis(opMatcher.group(2));
-            }
+        for (String token : tokens(concept)) {
+            Matcher matcher = OP_DELAY.matcher(token);
+            if (matcher.matches() && tipo.equals(matcher.group(1)))
+                return parseSecondsToMillis(matcher.group(2));
         }
-        String cleanConcept = OP_DELAY.matcher(concept).replaceAll(" ");
-        Matcher matcher = DELAY.matcher(cleanConcept);
-        if (matcher.find()) {
-            return parseSecondsToMillis(matcher.group(1));
+        for (String token : tokens(concept)) {
+            Matcher matcher = DELAY.matcher(token);
+            if (matcher.matches()) return parseSecondsToMillis(matcher.group(1));
         }
         return 0L;
     }
@@ -322,13 +334,6 @@ public class NotificationService {
         } catch (NumberFormatException ex) {
             return 0L;
         }
-    }
-
-    private static String stripDelays(String concept) {
-        return concept
-                .replaceAll("(?:^|[\\s_])(?:CON|PAG|COB|REV)_DELAY_\\d+S(?=$|[\\s_])", " ")
-                .replaceAll("(?:^|[\\s_])DELAY_\\d+S(?=$|[\\s_])", " ")
-                .trim();
     }
 
     private static String generateTestFolio() {
@@ -351,7 +356,10 @@ public class NotificationService {
 
     private Response ok(NotificationDTO dto, String tsec) {
         dto.normalizeForResponse();
-        return Response.ok(dto, MediaType.APPLICATION_JSON)
+        final String body;
+        try { body = INPUT_JSON.writeValueAsString(dto); }
+        catch (java.io.IOException ex) { return error(500, "Error de serializacion"); }
+        return Response.ok(body, MediaType.APPLICATION_JSON)
                 .header("tsec", tsec == null ? "" : tsec)
                 .header("X-CEL-Simulation", "true")
                 .build();

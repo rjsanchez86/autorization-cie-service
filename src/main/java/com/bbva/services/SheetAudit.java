@@ -134,6 +134,7 @@ public final class SheetAudit {
 
     private static String redact(String value) {
         if (value == null) return "null";
+        if (value.isEmpty()) return "";
         try {
             JsonNode tree = JSON.readTree(value);
             if (tree == null) return "null";

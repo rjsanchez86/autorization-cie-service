@@ -47,7 +47,8 @@ public class NotificationService {
             String jsonEntrada) {
         long start = System.nanoTime();
         String requestId = UUID.randomUUID().toString();
-        System.out.println("[CIE-ENTRADA] build=CIE-DELAY-V4 id=" + requestId);
+        String trace = rhoTraceId != null && rhoTraceId.matches("[A-Za-z0-9_-]{1,128}") ? rhoTraceId : "NO_VALID_TRACE";
+        System.out.println("[CIE-ENTRADA] build=CIE-DELAY-V5 rhoTraceId=" + trace + " id=" + requestId);
         Instant entry = Instant.now();
         String input = jsonEntrada == null ? "" : jsonEntrada;
         Response response;
@@ -93,7 +94,7 @@ public class NotificationService {
                 + " tieneEntidad=" + (entity != null)
                 + " duracionMs=" + ((System.nanoTime() - start) / 1000000L));
         return Response.fromResponse(response)
-                .header("X-CIE-Build", "CIE-DELAY-V4")
+                .header("X-CIE-Build", "CIE-DELAY-V5")
                 .header("X-CIE-Request-Id", requestId)
                 .build();
     }
@@ -114,13 +115,13 @@ public class NotificationService {
         List<String> missingFields = missingFields(dto, tipo);
         if (!missingFields.isEmpty()) {
             // Solo nombres de campos; nunca registrar valores sensibles.
-            System.out.println("[CIE-VALIDACION] codresp=30 campos=" + String.join(",", missingFields));
+            System.out.println("[CIE-VALIDACION] id=" + requestId + " codresp=30 campos=" + String.join(",", missingFields));
             dto.setCodresp("30");
             return ok(dto, tsec);
         }
         if (!"CON".equals(tipo) && (dto.getImptota() == null ||
                 !Double.isFinite(dto.getImptota()) || dto.getImptota() <= 0.0)) {
-            System.out.println("[CIE-VALIDACION] codresp=30 motivo=imptota_invalido");
+            System.out.println("[CIE-VALIDACION] id=" + requestId + " codresp=30 motivo=imptota_invalido");
             dto.setCodresp("30");
             return ok(dto, tsec);
         }

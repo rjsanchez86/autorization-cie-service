@@ -36,7 +36,9 @@ public final class SheetAudit {
     }
     public static void send(Instant entry, Instant exit, long start, String rhoTraceId,
                             String input, String output, int status) {
-        if (rhoTraceId != null && "prueba".equalsIgnoreCase(rhoTraceId.trim())) {
+        if (rhoTraceId != null && "prueba".equalsIgnoreCase(rhoTraceId.trim())
+                && !("INT".equalsIgnoreCase(System.getenv("CIE_DEPLOY_ENV"))
+                && "true".equalsIgnoreCase(System.getenv("CIE_AUDIT_INCLUDE_PRUEBA")))) {
             System.out.println("[CIE-AUDIT] Registro omitido por x-rho-traceid=Prueba");
             return;
         }
@@ -61,7 +63,7 @@ public final class SheetAudit {
             HttpURLConnection con = null;
             try {
                 java.util.Map<String,Object> event = new java.util.LinkedHashMap<>();
-                System.out.println("[CIE-AUDIT] Enviando rhoTraceId " + rhoTraceId + " status " + status);
+                System.out.println("[CIE-AUDIT] Enviando rhoTraceId " + safeTrace(rhoTraceId) + " status " + status);
                 event.put("secret", secret);
                 event.put("entrada", entry.toString());
                 event.put("salida", exit.toString());
@@ -73,13 +75,19 @@ public final class SheetAudit {
                 event.put("httpStatus", status);
                 event.put("origenDespliegue", origenDespliegue);
                 byte[] data = JSON.writeValueAsBytes(event);
-                con = (HttpURLConnection) new URL(url).openConnection();
+                URL target = new URL(url.trim());
+                if (!"https".equalsIgnoreCase(target.getProtocol()) || !"script.google.com".equalsIgnoreCase(target.getHost()) || target.getUserInfo() != null || !target.getPath().endsWith("/exec")) {
+                    System.err.println("[CIE-AUDIT] URL no autorizada: se requiere Apps Script HTTPS /exec");
+                    return;
+                }
+                con = (HttpURLConnection) target.openConnection();
                 con.setInstanceFollowRedirects(false);
                 con.setRequestMethod("POST"); con.setDoOutput(true);
-                con.setConnectTimeout(2000); con.setReadTimeout(3000);
+                con.setConnectTimeout(5000); con.setReadTimeout(15000);
                 con.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 try (OutputStream os = con.getOutputStream()) { os.write(data); }
                 int code = con.getResponseCode();
+                System.out.println("[CIE-AUDIT] POST HTTP=" + code);
                 // Apps Script ContentService suele responder con redireccion 302.
                 // La redireccion se consulta con GET; nunca reenviar el secreto en la URL.
                 if (code == 302 || code == 303) {
@@ -90,10 +98,12 @@ public final class SheetAudit {
                     }
                     con.disconnect();
                     con = (HttpURLConnection) new URL(location).openConnection();
+                    con.setInstanceFollowRedirects(false);
                     con.setRequestMethod("GET");
-                    con.setConnectTimeout(2000);
-                    con.setReadTimeout(3000);
+                    con.setConnectTimeout(5000);
+                    con.setReadTimeout(15000);
                     code = con.getResponseCode();
+                    System.out.println("[CIE-AUDIT] GET confirmacion HTTP=" + code);
                 }
                 if (code < 200 || code >= 300) {
                     System.err.println("CIE audit HTTP " + code);
@@ -105,7 +115,7 @@ public final class SheetAudit {
                             System.err.println("[CIE-AUDIT] Apps Script no confirmó registro; status="
                                     + (confirmation == null ? "VACIO" : confirmation.path("status").asText()));
                         } else {
-                            System.out.println("[CIE-AUDIT] Registro confirmado; plataforma=" + origenDespliegue);
+                            System.out.println("[CIE-AUDIT] Registro confirmado; rhoTraceId=" + safeTrace(rhoTraceId) + " plataforma=" + origenDespliegue);
                         }
                     } catch (Exception invalidResponse) {
                         System.err.println("[CIE-AUDIT] Respuesta de Apps Script no es JSON válido");
@@ -119,6 +129,9 @@ public final class SheetAudit {
         } catch (RejectedExecutionException queueFull) {
             System.err.println("[CIE-AUDIT] Cola llena: auditoría omitida sin afectar respuesta de negocio");
         }
+    }
+    private static String safeTrace(String value) {
+        return value != null && value.matches("[A-Za-z0-9_-]{1,128}") ? value : "NO_VALID_TRACE";
     }
     private static String readBody(HttpURLConnection con) throws Exception {
         try (InputStream in = con.getInputStream();

@@ -216,11 +216,11 @@ public class NotificationDTO {
         if (this.fhvigem == null) this.fhvigem = "";
         if (this.certiem == null) this.certiem = "";
 
-        this.fillmas = (this.fillmas == null || this.fillmas.trim().isEmpty()) ? "" : this.fillmas;
-        this.filesp2 = (this.filesp2 == null || this.filesp2.trim().isEmpty()) ? "" : this.filesp2;
-        this.fillnum = (this.fillnum == null || this.fillnum.trim().isEmpty()) ? "" : this.fillnum;
-        this.filesp1 = (this.filesp1 == null || this.filesp1.trim().isEmpty()) ? "" : this.filesp1;
-        this.autoriz = (this.autoriz == null || this.autoriz.trim().isEmpty()) ? "" : this.autoriz;
-        this.codfijo = (this.codfijo == null || this.codfijo.trim().isEmpty()) ? "" : this.codfijo;
+        if (this.fillmas == null) this.fillmas = "";
+        if (this.filesp2 == null) this.filesp2 = "";
+        if (this.fillnum == null) this.fillnum = "";
+        if (this.filesp1 == null) this.filesp1 = "";
+        if (this.autoriz == null) this.autoriz = "";
+        if (this.codfijo == null) this.codfijo = "";
     }
 }

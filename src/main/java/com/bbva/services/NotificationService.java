@@ -194,14 +194,14 @@ public class NotificationService {
         ZonedDateTime now = ZonedDateTime.now(ZONE);
         dto.setCodresp("00");
         if ("CON".equals(tipo)) {
-            long delayCon = 10000L; // 10 segundos
+            /*long delayCon = 10000L; // 10 segundos
             try {
                 Thread.sleep(delayCon);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 System.out.println("[CIE-CON-SLEEP-INTERRUMPIDO] id=" + requestId);
                 return error(503, "Espera de simulacion interrumpida");
-            }
+            }*/
             dto.setImptota(650.91);
             dto.setImminem(207.05);
             dto.setImmaxem(1000.00);

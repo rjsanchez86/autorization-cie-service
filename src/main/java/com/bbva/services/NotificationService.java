@@ -45,7 +45,7 @@ public class NotificationService {
             @HeaderParam("tsec") String tsec,
             @HeaderParam("x-rho-traceid") String rhoTraceId,
             String jsonEntrada) {
-        System.out.println("-----------------------------Inicio---------------------------");
+        System.out.println("-------------------------Inicio---------------------------");
         long start = System.nanoTime();
         String requestId = UUID.randomUUID().toString();
         String trace = rhoTraceId != null && rhoTraceId.matches("[A-Za-z0-9_-]{1,128}") ? rhoTraceId : "NO_VALID_TRACE";
